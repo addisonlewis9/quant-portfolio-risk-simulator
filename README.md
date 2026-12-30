@@ -2,9 +2,9 @@
 
 By Addison Lewis
 
-[Launch the interactive demo](https://addisonlewis9.github.io/quant-portfolio-risk-simulator/)
+[Launch the interactive demo](https://quant-portfolio-risk-simulator.streamlit.app/)
 
-Change allocations and compare volatility, annualized mean return and cumulative growth. The browser demo runs locally in your tab with reproducible simulated data. It does not use live quotes or Gemini.
+Change allocations and compare volatility, annualized mean return and cumulative growth. The live demo runs this Streamlit app using historical adjusted prices from yfinance. The optional Gemini features are offline on the public deployment.
 
 ## Run the original Streamlit project
 
