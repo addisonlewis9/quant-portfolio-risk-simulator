@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quant Portfolio Risk Simulator · Addison Lewis</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#142e32;background:#f4f5ef;font:16px/1.5 system-ui}main{max-width:1170px;margin:auto;padding:24px 4%}header,section,footer,.line{display:flex;align-items:center;justify-content:space-between;gap:12px}header,footer{padding:12px 0;border-bottom:1px solid #b8c6bd}a{color:inherit}h1{font:clamp(34px,5vw,61px)/1.04 Georgia;margin:28px 0 12px;letter-spacing:-.04em}p{margin:6px 0 22px;color:#425959}article{display:grid;grid-template-columns:310px 1fr;gap:18px}aside,figure{margin:0;background:white;border:1px solid #d6ded6;border-radius:16px;padding:22px;min-width:0}figure{background:#102f31;color:#fafcf3}h2{font-size:19px;margin:0}button,select{border:1px solid #becac2;border-radius:8px;background:white;color:#142e32;padding:9px;font:inherit;font-size:14px;cursor:pointer}button:hover{background:#dbefe4}input{accent-color:#156d5a;width:100%;cursor:pointer}label{display:block;margin:16px 0}small,header,footer,output{font:13px/1.55 ui-monospace,monospace}section{align-items:start;flex-wrap:wrap;margin:16px 0 24px}section b{display:block;font-size:clamp(23px,3vw,34px);font-weight:500;color:#bef49b;font-variant-numeric:tabular-nums}svg{width:100%;display:block}figure small{color:#bfceca}footer{border:0;flex-wrap:wrap}details{margin:16px 0}summary{cursor:pointer}summary:hover,a:hover{color:#288368}.pill{background:#e1ebd9;padding:6px 10px;border-radius:20px}#add{width:100%}#mix{background:#f2f6ef;border-radius:4px;height:9px;display:flex;overflow:hidden;margin:15px 0}#mix i{display:block} @media(max-width:810px){article{grid-template-columns:1fr}figure{grid-row:1;padding:15px}section{gap:8px}section small{font-size:11px}section b{font-size:21px}header{font-size:11px}figure h2{font-size:16px}}
+</style>
+<main>
+<header><strong>ADDISON LEWIS / QUANT LAB</strong><a href="https://github.com/addisonlewis9/quant-portfolio-risk-simulator">Python source ↗</a></header>
+<h1>Quant Portfolio Risk Simulator</h1>
+<p>How much does one stock change the risk of a portfolio? Adjust the mix to compare it with an equal split.</p>
+<article>
+<aside><div class="line"><h2>Portfolio mix</h2><button id="reset">Reset</button></div><div id="mix"></div><div id="sliders"></div><select id="add" aria-label="Add stock"></select><p style="font-size:13px;margin:14px 0 0">Adjusting one weight redistributes the rest to keep the total at 100%.</p></aside>
+<figure>
+<div class="line"><small>SIMULATED DATA</small><select id="days" aria-label="Time horizon"><option value="63">3 months</option><option value="126">6 months</option><option value="252" selected>1 year</option><option value="756">3 years</option></select></div>
+<section aria-live="polite"><div><small>Annual mean</small><b id="ret"></b></div><div><small>Volatility</small><b id="vol"></b></div><div><small>Sharpe ratio</small><b id="ratio"></b></div></section>
+<div class="line"><h2>Growth of $10,000</h2><strong id="ending"></strong></div>
+<svg viewBox="0 0 620 248" role="img" aria-label="Simulated portfolio and equal-weight growth over trading days"></svg>
+<small><span style="color:#bef49b">━━ Your mix</span>　┄┄ Equal weights</small>
+<div id="comparison" style="margin-top:16px"></div>
+</figure></article>
+<details><summary>How the simulation works</summary><p>These ticker labels represent repeatable fictional scenarios. They use a shared market shock and individual random shocks, not historical quotes. Both portfolios rebalance daily. The annual mean is the average daily return × 252. Volatility is the sample standard deviation × √252. The Sharpe ratio divides the annual mean by volatility and assumes a 0% risk-free rate. Growth compounds each day’s weighted return. Returns exclude fees and taxes.</p><p>For actual historical prices, run the Python app from GitHub. The optional Gemini pages require a private API key.</p></details>
+<footer><span>Educational simulation · No forecasts or investment advice</span><button id="reroll">New scenario ↻</button></footer>
+</main>
+<script>
+const $=id=>document.getElementById(id),symbols=['AAPL','MSFT','GOOGL','TSLA','AMZN','NVDA','JPM','META']
+let weights,seed=42,series
+function generate(){
+ let state=seed
+ function rand(){state=(1664525*state+1013904223)>>>0;return state/4294967296}
+ const shock=()=>Math.sqrt(-2*Math.log(1-rand()))*Math.cos(2*Math.PI*rand())
+ series=Array.from({length:756},()=>{const market=shock();return symbols.map((s,i)=>.00032+.008*market+[.011,.009,.012,.027,.015,.024,.010,.017][i]*shock())})
+}
+function allocate(s,v){
+ const rest=Object.keys(weights).filter(x=>x!==s)
+ if(!rest.length){weights[s]=100;return}
+ let total=rest.reduce((t,x)=>t+weights[x],0),left=100-v
+ for(const x of rest){const old=weights[x];weights[x]=total?Math.round(left*old/total):0;left-=weights[x];total-=old}
+ weights[rest.at(-1)]+=left;weights[s]=v
+}
+function controls(){
+ const names=Object.keys(weights)
+ $('sliders').innerHTML=names.map(s=>`<label><span class="line"><strong>${s}</strong><output id="o${s}"></output><button aria-label="Remove ${s}" data-name="${s}" ${names.length===1?'disabled':''}>×</button></span><input type="range" aria-label="${s} weight" id="${s}" min="0" max="100"></label>`).join('')
+ for(const s of names)$(s).oninput=e=>{allocate(s,+e.target.value);draw()}
+ document.querySelectorAll('[data-name]').forEach(b=>b.onclick=e=>{e.preventDefault();const s=b.dataset.name;allocate(s,0);delete weights[s];controls()})
+ $('add').disabled=names.length>=5
+ $('add').innerHTML='<option value="">'+(names.length>=5?'5 stocks selected':'+ Add stock')+'</option>'+symbols.filter(x=>!names.includes(x)).map(x=>'<option>'+x+'</option>').join('')
+ draw()
+}
+function stats(w){
+ const r=series.slice(0,+$('days').value).map(day=>Object.keys(w).reduce((t,k)=>t+w[k]*day[symbols.indexOf(k)]/100,0))
+ const mean=r.reduce((a,b)=>a+b,0)/r.length,vol=Math.sqrt(252*r.reduce((t,x)=>t+(x-mean)**2,0)/(r.length-1)),path=[10000]
+ for(const x of r)path.push(path.at(-1)*(1+x))
+ return {mean:mean*252,vol,path}
+}
+const pct=x=>(100*x).toFixed(1)+'%',usd=x=>'$'+Math.round(x).toLocaleString('en-US')
+function draw(){
+ const names=Object.keys(weights)
+ names.forEach(k=>{$(k).value=weights[k];$('o'+k).value=weights[k]+'%'})
+ $('mix').innerHTML=names.map((k,i)=>`<i style="width:${weights[k]}%;background:${['#14514c','#56a283','#bfdc77','#edaf5c','#b580ab'][i]}"></i>`).join('')
+ const a=stats(weights),b=stats(Object.fromEntries(names.map(k=>[k,100/names.length])))
+ $('ret').textContent=pct(a.mean);$('vol').textContent=pct(a.vol);$('ratio').textContent=(a.mean/a.vol).toFixed(2);$('ending').textContent=usd(a.path.at(-1))
+ const diff=(a.vol-b.vol)*100
+ $('comparison').textContent=Math.abs(diff)<.05?'Volatility matches the equal split to one decimal place.':'Volatility is '+Math.abs(diff).toFixed(1)+' percentage points '+(diff>0?'higher':'lower')+' than the equal split.'
+ const hi=Math.ceil(Math.max(...a.path,...b.path)/500)*500,lo=Math.floor(Math.min(...a.path,...b.path)/500)*500
+ const line=(arr,c,d)=>`<polyline fill="none" stroke="${c}" stroke-width="2.5" stroke-dasharray="${d}" points="${arr.map((v,i)=>[85+530*i/(arr.length-1),18+192*(hi-v)/(hi-lo)].join(',')).join(' ')}"/>`
+ document.querySelector('svg').innerHTML=[0,1,2,3,4].map(i=>`<path d="M85 ${18+i*48}h530" stroke="#355555"/><text x="0" y="${24+i*48}" font-size="16" fill="#cbdad8">${usd(hi-(hi-lo)*i/4)}</text>`).join('')+line(b.path,'#d3dedd','6 5')+line(a.path,'#bef49b','none')+`<text x="85" y="239" fill="#cbdad8">Start</text><text x="615" text-anchor="end" y="239" fill="#cbdad8">${a.path.length-1} trading days</text>`
+}
+$('add').onchange=e=>{const k=e.target.value;if(k){weights[k]=0;allocate(k,Math.round(100/Object.keys(weights).length));controls()}}
+$('days').onchange=draw;$('reroll').onclick=()=>{seed++;generate();draw()}
+$('reset').onclick=()=>{seed=42;weights={AAPL:45,MSFT:30,NVDA:25};$('days').value=252;generate();controls()};$('reset').click()
+</script></html>
