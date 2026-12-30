@@ -1,0 +1,9 @@
+streamlit
+google-generativeai
+yfinance
+requests
+plotly
+tabulate
+
+pandas
+numpy
