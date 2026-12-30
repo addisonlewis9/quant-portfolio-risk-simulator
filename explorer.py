@@ -5,141 +5,83 @@ import numpy as np
 import plotly.graph_objects as go
 
 
-with st.container():
-    st.title("📊Quant Portfolio Risk Simulator")
-    st.markdown("Analyze portfolio performance and risk metrics using historical adjusted stock prices.")
+from datetime import date, timedelta
 
-with st.container():
-    left, right = st.columns([2, 1])
+@st.cache_data(ttl=3600, show_spinner="Loading historical prices…")
+def prices(symbols, start, end):
+    return yf.download(list(symbols), start=start, end=end + timedelta(days=1),
+                       auto_adjust=False, progress=False, timeout=10)
 
-    with left:
-        tickers = st.multiselect(
-            "Select up to 5 stock tickers",
-            ["AAPL", "MSFT", "GOOGL", "TSLA", "AMZN", "NVDA", "JPM", "META"],
-            max_selections = 5
-        )
+st.caption("ADDISON LEWIS   /   QUANT PORTFOLIO RISK SIMULATOR")
+st.title("Market Data Explorer")
+st.write("Choose a period and allocate 100% across up to five stocks.")
+with st.container(border=True):
+    tickers = st.multiselect("Holdings", ["AAPL","MSFT","GOOGL","TSLA","AMZN","NVDA","JPM","META"],
+                             default=["AAPL","MSFT"], max_selections=5)
+    left, right = st.columns(2)
+    start_date = left.date_input("Start date", date.today()-timedelta(days=365))
+    end_date = right.date_input("End date", date.today())
+    if not tickers:
+        st.info("Choose at least one holding.")
+        st.stop()
+    if start_date >= end_date:
+        st.warning("Choose an end date after the start date.")
+        st.stop()
+    cols = st.columns(len(tickers))
+    base, extra = divmod(100,len(tickers))
+    weights = [cols[i].slider(f"{t} weight (%)",0,100,base+int(i<extra),key="-".join(tickers)+t)/100 for i,t in enumerate(tickers)]
+    if not np.isclose(sum(weights),1.0):
+        st.warning(f"Allocated {sum(weights):.0%}. Adjust the weights to total 100%.")
+        st.stop()
 
-        start_date = st.date_input("Start Date", pd.to_datetime("2023-01-01"))
-        end_date = st.date_input("End Date", pd.to_datetime("2023-12-31"))
+try:
+    raw_data=prices(tuple(tickers),start_date,end_date)
+    data=raw_data["Adj Close"]
+    if isinstance(data,pd.Series):
+        data=data.to_frame(tickers[0])
+    data=data.reindex(columns=tickers).dropna()
+except Exception:
+    data=pd.DataFrame()
+if len(data)<3:
+    st.warning("Too few shared prices were available. Check the date range or retry the market data service.")
+    if st.button("Retry download"):
+        prices.clear()
+        st.rerun()
+    st.stop()
 
-    with right:
-        st.markdown("### 📌 How to use this page")
-        st.markdown(
-            "- Pick up to 5 tickers\n"
-            "- Choose a backtest period\n"
-            "- Assign portfolio weights\n"
-            "- View metrics, charts, and explanations below"
-        )
+returns = data.pct_change().dropna()
+mean_returns = returns.mean()
+cov_matrix = returns.cov()
 
+portfolio_return = np.dot(weights, mean_returns) * 252
+portfolio_volatility = np.sqrt(np.dot(weights, np.dot(cov_matrix * 252, weights)))
+sharpe_ratio = portfolio_return / portfolio_volatility if portfolio_volatility else None
 
-
-weights = []
-if tickers:
-    st.subheader("Assign Portfolio Weights")
-    for ticker in tickers:
-        weight = st.slider(f"{ticker} weight (%)", 0, 100, 20)
-        weights.append(weight/100)
-
-    if not np.isclose(sum(weights), 1.0):
-        st.warning("Weights must sum to 100%. Adjust sliders.")
-    else:
-        raw_data = yf.download (
-            tickers,
-            start = start_date,
-            end = end_date,
-            auto_adjust = False
-        )
-
-        try:
-            data = raw_data["Adj Close"]
-        except:
-            if "Adj Close" in raw_data.columns:
-                data = raw_data[["Adj Close"]]
-                data.columns = tickers
-            else:
-                st.error("No Adj Close prices found. Try different tickers or dates.")
-                st.stop()
-
-        if data.empty:
-            st.error("No data found. Try different tickers or date range.")
-            st.stop()
-            
-        data = data.reindex(columns=tickers).dropna()
-        if len(data) < 3:
-            st.warning("Choose a longer period with shared trading dates.")
-            st.stop()
-        returns = data.pct_change().dropna()
-        mean_returns = returns.mean()
-        cov_matrix = returns.cov()
-
-        portfolio_return = np.dot(weights, mean_returns) * 252
-        portfolio_volatility = np.sqrt(np.dot(weights, np.dot(cov_matrix * 252, weights)))
-        sharpe_ratio = portfolio_return / portfolio_volatility
-
-        with st.container():
-            st.subheader("📈 Portfolio Metrics")
-
-            m1, m2, m3 = st.columns(3)
-            with m1:
-                st.metric("Annualized Mean Return", f"{portfolio_return:.2%}")
-            with m2:
-                st.metric("Annual Volatility", f"{portfolio_volatility:.2%}")
-            with m3:
-                st.metric("Sharpe Ratio (0% risk-free rate)", f"{sharpe_ratio:.2f}")
-
-
-        #adding in pie chart here, the other stuff belwow as already there
-        return_contributions = mean_returns * weights
-        fig_pie = go.Figure(data=[go.Bar(x=tickers, y=return_contributions * 252)])
-        st.subheader("📊Contribution to Annualized Mean Return")
-        st.plotly_chart(fig_pie, use_container_width=True)
-
-    
-        #Table: Individual Stock Metrics
-        stock_metrics = pd.DataFrame({
-            "Annual Return": returns.mean() * 252,
-            "Annual Volatility": returns.std() * np.sqrt(252)
-        })
-        st.subheader("📌 Individual Stock Metrics")
-        st.dataframe(stock_metrics.style.format("{:.2%}"))
-        
-        # 📈 Line Chart: Individual Stock Cumulative Returns
-        cumulative_returns = (1 + returns).cumprod()
-        fig_individual = go.Figure()
-        for ticker in tickers:
-            fig_individual.add_trace(go.Scatter(
-                x=cumulative_returns.index,
-                y=cumulative_returns[ticker],
-                mode="lines",
-                name=ticker
-            ))
-        st.subheader("📈 Individual Stock Cumulative Returns")
-        st.plotly_chart(fig_individual, use_container_width=True)
-
-     # 📘 Explainer Section
-        with st.expander("📘 What do these metrics mean?"):
-            st.markdown("""
-            - **Expected Return**: The historical daily average multiplied by 252, not a forecast.
-            - **Volatility**: How much your portfolio might bounce up and down.
-            - **Sharpe Ratio**: Higher is better — it means you're getting more return for each unit of risk.
-            - **Annual Return & Volatility**: These show how each stock performed individually.
-            """)
-
-#stuff from before
-        portfolio_cum_returns = (1 + returns.dot(weights)).cumprod()
-
-        fig_portfolio = go.Figure()
-        fig_portfolio.add_trace(go.Scatter(
-            x=portfolio_cum_returns.index,
-            y=portfolio_cum_returns,
-            mode="lines",
-            name="Portfolio"
-        ))
-        fig_portfolio.update_layout(
-            xaxis_title="Date",
-            yaxis_title="Growth",
-            template="plotly_dark"
-        )
-
-        st.subheader("📈 Portfolio Cumulative Returns")
-        st.plotly_chart(fig_portfolio, use_container_width=True)
+a,b,c=st.columns(3)
+a.metric("Annualized mean return", f"{portfolio_return:.2%}")
+b.metric("Annual volatility", f"{portfolio_volatility:.2%}")
+c.metric("Sharpe ratio", f"{sharpe_ratio:.2f}" if sharpe_ratio is not None else "—")
+st.caption(f"{len(returns)} trading days · Adjusted prices via yfinance · 0% risk-free rate")
+portfolio_cum_returns=(1+returns.dot(weights)).cumprod()
+cumulative_returns=(1+returns).cumprod()
+tabs=st.tabs(["Portfolio growth","Individual stocks","Return contributions"])
+colors=["#128573","#4779bb","#c87b31","#9368af","#cd5577"]
+for tab,series in zip(tabs[:2],[portfolio_cum_returns.to_frame("Portfolio"),cumulative_returns]):
+    with tab:
+        st.subheader("Growth of $10,000")
+        fig=go.Figure()
+        for i,t in enumerate(series):
+            fig.add_scatter(x=data.index,y=[10000]+list(series[t]*10000),name=t,mode="lines",
+                line=dict(color=colors[i],width=2.6),hovertemplate="%{y:$,.2f}")
+        fig.update_layout(hovermode="x unified",yaxis_tickformat="$,.0f",height=360,margin=dict(t=12,b=10),legend_orientation="h")
+        st.plotly_chart(fig,use_container_width=True)
+with tabs[2]:
+    st.subheader("Contribution to annualized mean return")
+    fig=go.Figure(go.Bar(x=tickers,y=mean_returns*weights*252,marker_color=colors[:len(tickers)]))
+    fig.update_layout(yaxis_tickformat=".1%",height=360,margin=dict(t=12,b=10))
+    st.plotly_chart(fig,use_container_width=True)
+st.subheader("Holdings")
+stock_metrics=pd.DataFrame({"Weight":weights,"Annualized mean return":mean_returns*252,"Annual volatility":returns.std()*np.sqrt(252)})
+st.dataframe(stock_metrics.style.format("{:.2%}"))
+with st.expander("How are the metrics calculated?"):
+    st.write("Annualized mean return multiplies the daily average by 252. Volatility scales the daily standard deviation by √252. The Sharpe ratio divides the mean annualized return by volatility, assuming a zero risk-free rate. Growth compounds daily rebalanced returns before taxes and fees.")

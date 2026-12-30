@@ -13,7 +13,9 @@ if not api_key:
     except FileNotFoundError:
         api_key = None
 if not api_key:
-    st.error("No Google Gemini API key found. Set GOOGLE_API_KEY in Streamlit secrets or environment.")
+    st.title("AI Risk Assessment")
+    st.info("Gemini is not connected on this deployment. You can still analyze historical returns and volatility in the explorer.")
+    st.page_link("explorer.py",label="Open Market Data Explorer")
     st.stop()
 
 genai.configure(api_key=api_key)
